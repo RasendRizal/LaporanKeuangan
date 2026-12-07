@@ -454,3 +454,11 @@ input.set-edit { margin: 0; min-height: 38px; padding: 7px 10px; font-size: 14px
 .trx-detail small { display: block; color: var(--muted); font-weight: 400; font-size: 11px; }
 .trx-detail .hemat { color: #0E9A58; }
 .trx-detail .tot { border-top: 1px dashed var(--line); margin-top: 3px; padding-top: 5px; }
+
+/* ---------- Daftar belanja ---------- */
+.shop-panel { margin-bottom: 12px; }
+.shop-row .s-nama { margin-bottom: 6px; }
+.shop-nums { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, .8fr) 34px; gap: 6px; align-items: center; }
+.shop-nums .icon-btn { min-width: 34px; height: 40px; padding: 0; }
+#shopList .bill-top { cursor: pointer; }
+#shopList .trx-detail { margin: 8px 0 0; }

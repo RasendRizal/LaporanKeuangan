@@ -10,8 +10,8 @@
   var IC_STOP = '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9 9l6 6M15 9l-6 6"/></svg>';
   var IC_DEL ='<svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
   var nf = new Intl.NumberFormat('id-ID');
-  var editTrxId = null, editBillId = null, editDepId = null;
-  var state = { token: null, user: null, kasList: [], kasId: null, config: null, preset: 'month', dari: '', sampai: '', dompet: '', kategori: '', cari: '', halaman: 1, dash: null, chart: null, mode: 'login' };
+  var editTrxId = null, editBillId = null, editDepId = null, editShopId = null, buyShopId = null;
+  var state = { token: null, user: null, kasList: [], kasId: null, config: null, preset: 'month', dari: '', sampai: '', dompet: '', kategori: '', cari: '', halaman: 1, dash: null, shop: null, chart: null, mode: 'login' };
   var busyCount = 0, toastTimer = null;
 
   /* ---------- Helper ---------- */
@@ -129,7 +129,7 @@
 
   function logout() {
     store(LS_TOKEN, null); store(LS_KAS, null);
-    state.token = null; state.user = null; state.kasId = null;
+    state.token = null; state.user = null; state.kasId = null; state.shop = null;
     closeSheets();
     show($('#appView'), false); show($('#authView'), true);
   }
@@ -362,10 +362,11 @@
 
   /* ---------- Tab & Dompet ---------- */
   function setTab(name) {
-    ['home', 'trx', 'bill', 'split', 'dep', 'settings'].forEach(function (t) { show($('#tab-' + t), t === name); });
-    var nav = (name === 'bill' || name === 'split') ? 'home' : name; // Tagihan & Split Bill dibuka dari submenu Beranda
+    ['home', 'trx', 'bill', 'split', 'shop', 'dep', 'settings'].forEach(function (t) { show($('#tab-' + t), t === name); });
+    var nav = (name === 'bill' || name === 'split' || name === 'shop') ? 'home' : name; // Tagihan, Split Bill & Belanja dibuka dari submenu Beranda
     $$('.tabbtn').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === nav); });
     window.scrollTo(0, 0);
+    if (name === 'shop') loadShop();
   }
 
   function renderWallets(d, isAdmin) {
@@ -774,7 +775,7 @@
   /** Pilihan dompet & kategori per buku kas — dipanggil setiap data dashboard dimuat. Nilai yang sedang dipilih dipertahankan. */
   function refreshOptions() {
     var o = opts();
-    [['#tDompet', 'dompet'], ['#tTujuan', 'dompet'], ['#bDompet', 'dompet'], ['#pDompet', 'dompet']].forEach(function (p) {
+    [['#tDompet', 'dompet'], ['#tTujuan', 'dompet'], ['#bDompet', 'dompet'], ['#pDompet', 'dompet'], ['#yDompet', 'dompet']].forEach(function (p) {
       var sel = $(p[0]), cur = sel.value;
       fillSelect(sel, activeNames(o.dompet, cur));
       if (cur) sel.value = cur;
@@ -782,6 +783,9 @@
     var kb = $('#bKategori'), kcur = kb.value;
     fillSelect(kb, activeNames(o.out, kcur));
     if (kcur) kb.value = kcur;
+    var ky = $('#yKategori'), ycur = ky.value;
+    fillSelect(ky, activeNames(o.out, ycur));
+    if (ycur) ky.value = ycur;
     var wf = $('#trxWalletFilter');
     var pd = $('#periodDompet');
     if (pd) {
@@ -1204,7 +1208,13 @@
     if (!li) return;
     state.kasId = li.dataset.id;
     closeSheets();
-    refresh();
+    refresh().then(onKasChanged);
+  }
+
+  /** Daftar belanja milik satu buku kas: kosongkan cache, muat ulang bila halamannya sedang terbuka. */
+  function onKasChanged() {
+    state.shop = null;
+    if (!$('#tab-shop').classList.contains('hidden')) loadShop();
   }
 
   function onKasCreate(e) {
@@ -1213,8 +1223,206 @@
     call('apiCreateKas', state.token, $('#kNama').value).then(function (r) {
       state.kasList = r.kasList; state.kasId = r.newId;
       closeSheets(); toast('Buku kas baru dibuat ✓');
-      return refresh();
+      return refresh().then(onKasChanged);
     }).catch(function (err) { setErr('#kasErr', err.message); });
+  }
+
+  /* ---------- Daftar Belanja (tersimpan di database, bisa dijadikan transaksi) ---------- */
+  function shopIsAdmin() { return !!state.dash && state.dash.role === 'Admin'; }
+
+  function loadShop() {
+    if (!state.kasId) return Promise.resolve();
+    var kas = state.kasId;
+    return call('apiGetBelanja', state.token, kas).then(function (d) {
+      if (kas !== state.kasId) return; // buku kas berganti saat menunggu
+      state.shop = d.list; renderShop();
+    }).catch(function (err) {
+      state.shop = null;
+      $('#shopList').innerHTML = '<p class="empty-list">' + esc(err.message) + '</p>';
+      show($('#btnAddShop'), false);
+    });
+  }
+
+  function shopItem(x, admin) {
+    var tot = x.items.reduce(function (s, it) { return s + Math.round(it.harga * it.qty); }, 0);
+    var detail = '<div class="trx-detail hidden">' + x.items.map(function (it) {
+      return '<div><span class="l">' + esc(it.nama) + '<small>' + fmtQty(it.qty) + ' × ' + rp(it.harga) + '</small></span><span class="r">' + rp(Math.round(it.harga * it.qty)) + '</span></div>';
+    }).join('') + '<div class="tot"><span class="l">Total</span><span class="r">' + rp(tot) + '</span></div></div>';
+    var sub = (x.lokasi ? esc(x.lokasi) + ' · ' : '') + x.items.length + ' item · ' + (x.dibeli && x.tanggalBeli ? 'dibeli ' + shortDate(x.tanggalBeli) : x.dibuat ? 'dibuat ' + shortDate(x.dibuat) : '');
+    var badge = x.dibeli ? '<span class="badge">Sudah dibeli</span>' : '<span class="badge soon">Belum dibeli</span>';
+    var acts = '';
+    if (admin) {
+      acts = '<span class="bill-actions">' +
+        (x.dibeli ? '' : '<button class="btn btn-soft sm" type="button" data-act="buy">Sudah dibeli</button>' +
+          '<button class="icon-btn" type="button" data-act="edit" aria-label="Edit">' + IC_EDIT + '</button>') +
+        '<button class="icon-btn del" type="button" data-act="del" aria-label="Hapus">' + IC_DEL + '</button></span>';
+    }
+    return '<li class="bill' + (x.dibeli ? ' done' : '') + '" data-id="' + esc(x.id) + '">' +
+      '<div class="bill-top"><div><b>' + esc(x.judul) + '</b><small>' + sub + ' ▾</small></div>' +
+      '<div class="bill-amt">' + rp(x.total) + '<br>' + badge + '</div></div>' + detail +
+      '<div class="bill-meta"><span>' + (x.dibeli ? 'Sudah tercatat sebagai transaksi' : 'Ketuk judul untuk melihat item') + '</span>' + acts + '</div></li>';
+  }
+
+  function renderShop() {
+    var list = state.shop || [], admin = shopIsAdmin();
+    show($('#btnAddShop'), admin);
+    var open = list.filter(function (x) { return !x.dibeli; });
+    var done = list.filter(function (x) { return x.dibeli; });
+    $('#shopOpen').textContent = open.length + ' daftar · ' + rp(open.reduce(function (s, x) { return s + x.total; }, 0));
+    $('#shopDone').textContent = done.length + ' daftar';
+    if (!list.length) {
+      $('#shopList').innerHTML = '<p class="empty-list">Belum ada daftar belanja.' + (admin ? ' Ketuk + Tambah untuk membuat.' : '') + '</p>';
+      return;
+    }
+    var html = '';
+    if (open.length) html += '<h4 class="grp">Belum dibeli</h4><ul class="bill-list">' + open.map(function (x) { return shopItem(x, admin); }).join('') + '</ul>';
+    if (done.length) html += '<h4 class="grp">Sudah dibeli</h4><ul class="bill-list">' + done.map(function (x) { return shopItem(x, admin); }).join('') + '</ul>';
+    $('#shopList').innerHTML = html;
+  }
+
+  function onShopClick(e) {
+    var li = e.target.closest('.bill');
+    if (!li) return;
+    var btn = e.target.closest('[data-act]');
+    if (!btn) {
+      var det = li.querySelector('.trx-detail');
+      if (det && e.target.closest('.bill-top')) det.classList.toggle('hidden');
+      return;
+    }
+    var id = li.dataset.id;
+    var x = (state.shop || []).filter(function (v) { return v.id === id; })[0];
+    if (!x) return;
+    if (btn.dataset.act === 'buy') { openShopBuy(x); return; }
+    if (btn.dataset.act === 'edit') { openShopForm(x); return; }
+    if (!btn.classList.contains('confirm')) { armDelete(btn); return; }
+    call('apiDeleteBelanja', state.token, state.kasId, id)
+      .then(function () { toast(x.dibeli ? 'Daftar dihapus · transaksinya tetap tersimpan' : 'Daftar belanja dihapus'); return loadShop(); })
+      .catch(function (err) { toast(err.message); });
+  }
+
+  /* -- form tambah / edit -- */
+  function shopRow(it) {
+    it = it || {};
+    return '<div class="rinc-row shop-row">' +
+      '<input class="s-nama" type="text" maxlength="100" placeholder="Nama item" value="' + esc(it.nama || '') + '">' +
+      '<div class="shop-nums">' +
+      '<input class="s-harga" type="text" inputmode="numeric" placeholder="Harga satuan" autocomplete="off" value="' + (it.harga ? nf.format(it.harga) : '') + '">' +
+      '<input class="s-qty" type="text" inputmode="decimal" placeholder="Jumlah" autocomplete="off" value="' + (it.qty ? fmtQty(it.qty) : '1') + '">' +
+      '<button class="icon-btn del" type="button" data-sdel aria-label="Hapus item">' + IC_DEL + '</button></div>' +
+      '<small class="r-sub"></small></div>';
+  }
+
+  function shopVals(row) {
+    return {
+      nama: row.querySelector('.s-nama').value.trim(),
+      harga: Number(row.querySelector('.s-harga').value.replace(/\D/g, '')) || 0,
+      qty: qtyVal(row.querySelector('.s-qty').value)
+    };
+  }
+
+  function readShop() {
+    return $$('#shopItems .shop-row').map(shopVals).filter(function (it) { return it.nama || it.harga; });
+  }
+
+  function addShopRow(it) {
+    $('#shopItems').insertAdjacentHTML('beforeend', shopRow(it));
+    return $('#shopItems').lastElementChild;
+  }
+
+  function calcShop() {
+    var total = 0, n = 0;
+    $$('#shopItems .shop-row').forEach(function (row) {
+      var v = shopVals(row), line = Math.round(v.harga * v.qty);
+      row.querySelector('.r-sub').textContent = v.harga ? '= ' + rp(line) : '';
+      if (v.nama || v.harga) { total += line; n++; }
+    });
+    $('#shopSum').innerHTML = '<div class="tot"><span>Total (' + n + ' item)</span><span>' + rp(total) + '</span></div>';
+  }
+
+  function openShopForm(x) {
+    editShopId = x ? x.id : null;
+    $('#shopForm').reset();
+    $('#shopItems').innerHTML = '';
+    $('#shopTitle').textContent = x ? 'Edit Daftar Belanja' : 'Tambah Daftar Belanja';
+    $('#shopBtn').textContent = x ? 'Simpan Perubahan' : 'Simpan Daftar';
+    if (x) {
+      $('#sJudul').value = x.judul; $('#sLokasi').value = x.lokasi || '';
+      x.items.forEach(function (it) { addShopRow(it); });
+    } else {
+      addShopRow();
+    }
+    calcShop();
+    setErr('#shopErr', '');
+    openSheet('#sheetShop');
+  }
+
+  function onShopInput(e) {
+    var c = e.target.classList;
+    if (c.contains('s-harga')) onNominalInput(e);
+    else if (c.contains('s-qty')) e.target.value = e.target.value.replace(/[^\d.,]/g, '');
+    calcShop();
+  }
+
+  function onShopItemsClick(e) {
+    var del = e.target.closest('[data-sdel]');
+    if (!del) return;
+    del.closest('.shop-row').remove();
+    calcShop();
+  }
+
+  function onShopSubmit(e) {
+    e.preventDefault();
+    setErr('#shopErr', '');
+    var items = readShop();
+    if (!items.length) { setErr('#shopErr', 'Tambahkan minimal satu item belanja.'); return; }
+    for (var i = 0; i < items.length; i++) {
+      if (!items[i].nama) { setErr('#shopErr', 'Nama item #' + (i + 1) + ' wajib diisi.'); return; }
+      if (!items[i].qty) { setErr('#shopErr', 'Jumlah "' + items[i].nama + '" harus lebih dari 0.'); return; }
+    }
+    var payload = { judul: $('#sJudul').value, lokasi: $('#sLokasi').value, items: items };
+    var edit = !!editShopId;
+    $('#shopBtn').disabled = true;
+    var req = edit ? call('apiUpdateBelanja', state.token, state.kasId, editShopId, payload) : call('apiSaveBelanja', state.token, state.kasId, payload);
+    req.then(function () {
+      closeSheets();
+      toast(edit ? 'Daftar belanja diperbarui ✓' : 'Daftar belanja tersimpan ✓');
+      return loadShop();
+    }).catch(function (err) { setErr('#shopErr', err.message); })
+      .then(function () { $('#shopBtn').disabled = false; });
+  }
+
+  /* -- jadikan transaksi -- */
+  function openShopBuy(x) {
+    if (!x.total) { toast('Isi harga item lewat Edit dulu sebelum dijadikan transaksi.'); return; }
+    buyShopId = x.id;
+    $('#buyForm').reset();
+    $('#buyInfo').textContent = x.judul + ' · ' + x.items.length + ' item · total ' + rp(x.total);
+    $('#yTanggal').value = today();
+    $('#yNama').value = x.judul;
+    var kat = $('#yKategori');
+    if (Array.prototype.some.call(kat.options, function (o) { return o.value === 'Makanan'; })) kat.value = 'Makanan';
+    setErr('#buyErr', '');
+    openSheet('#sheetShopBuy');
+  }
+
+  function onBuySubmit(e) {
+    e.preventDefault();
+    setErr('#buyErr', '');
+    var tg = $('#yTanggal').value;
+    var payload = { tanggal: tg, dompet: $('#yDompet').value, kategori: $('#yKategori').value, nama: $('#yNama').value };
+    $('#buyBtn').disabled = true;
+    call('apiConvertBelanja', state.token, state.kasId, buyShopId, payload).then(function () {
+      closeSheets();
+      toast('Tercatat sebagai transaksi ✓');
+      if ((state.dari && tg < state.dari) || (state.sampai && tg > state.sampai)) { // di luar periode aktif: lompat ke bulan transaksi
+        state.preset = 'custom';
+        state.dari = tg.slice(0, 7) + '-01';
+        state.sampai = isoDate(new Date(Number(tg.slice(0, 4)), Number(tg.slice(5, 7)), 0));
+      }
+      state.halaman = 1;
+      return Promise.all([refresh(), loadShop()]);
+    }).catch(function (err) { setErr('#buyErr', err.message); })
+      .then(function () { $('#buyBtn').disabled = false; });
   }
 
   /* ---------- Split Bill (dihitung di browser, tidak disimpan) ---------- */
@@ -1792,6 +2000,14 @@
     $('#spAddItem').addEventListener('click', spAddItem);
     $('#spShare').addEventListener('click', spShare);
     $('#spCopy').addEventListener('click', spCopy);
+    $('#btnAddShop').addEventListener('click', function () { openShopForm(); });
+    $('#shopBack').addEventListener('click', function () { setTab('home'); });
+    $('#shopList').addEventListener('click', onShopClick);
+    $('#shopAddItem').addEventListener('click', function () { addShopRow().querySelector('.s-nama').focus(); calcShop(); });
+    $('#shopItems').addEventListener('input', onShopInput);
+    $('#shopItems').addEventListener('click', onShopItemsClick);
+    $('#shopForm').addEventListener('submit', onShopSubmit);
+    $('#buyForm').addEventListener('submit', onBuySubmit);
     $('#spReset').addEventListener('click', spReset);
     $('#tab-split').addEventListener('click', spOnClick);
     $('#tab-split').addEventListener('input', spOnInput);
