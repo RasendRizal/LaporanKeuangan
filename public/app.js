@@ -309,7 +309,8 @@
       var r = t.rincian;
       return '<li class="trx">' +
         '<span class="dot t-' + t.jenis + '">' + ICON[t.jenis] + '</span>' +
-        '<div class="trx-main"' + (r ? ' data-rinc' : '') + '><b>' + esc(t.nama) + '</b><small>' + esc(t.kategori) + ' · ' + esc(t.dompet) + ' · ' + shortDate(t.tanggal) + ' · ' + esc(t.oleh) + (r ? ' · ' + r.items.length + ' barang ▾' : '') + '</small></div>' +
+        '<div class="trx-main"' + (r ? ' data-rinc' : '') + '><b>' + esc(t.nama) + '</b><small>' + esc(t.kategori) + ' · ' + esc(t.dompet) + ' · ' + shortDate(t.tanggal) + ' · ' + esc(t.oleh) + (r ? ' · ' + r.items.length + ' barang ▾' : '') + '</small>' +
+          (t.lokasi ? '<small class="trx-loc" title="' + esc(t.lokasi) + '">📍 <a href="' + esc(mapsUrl(t.lokasi, t.lokasiId)) + '" target="_blank" rel="noopener">' + esc(shortLoc(t.lokasi)) + '</a></small>' : '') + '</div>' +
         '<div class="trx-amt amt-' + t.jenis + '">' + sign + rp(t.nominal) + '</div>' +
         (isAdmin ? '<span class="row-actions"><button class="icon-btn" type="button" data-act="edit" data-id="' + esc(t.id) + '" aria-label="Edit">' + IC_EDIT + '</button>' +
           '<button class="icon-btn del" type="button" data-act="del" data-id="' + esc(t.id) + '" aria-label="Hapus">' + IC_DEL + '</button></span>' : '') +
@@ -343,6 +344,7 @@
   }
 
   function onRecentClick(e) {
+    if (e.target.closest('a')) return; // tautan lokasi: biarkan terbuka, jangan buka/tutup rincian
     var btn = e.target.closest('[data-act]');
     if (!btn) {
       var main = e.target.closest('[data-rinc]');
@@ -362,8 +364,8 @@
 
   /* ---------- Tab & Dompet ---------- */
   function setTab(name) {
-    ['home', 'trx', 'bill', 'split', 'shop', 'dep', 'settings'].forEach(function (t) { show($('#tab-' + t), t === name); });
-    var nav = (name === 'bill' || name === 'split' || name === 'shop') ? 'home' : name; // Tagihan, Split Bill & Belanja dibuka dari submenu Beranda
+    ['home', 'trx', 'bill', 'split', 'shop', 'cmp', 'dep', 'settings'].forEach(function (t) { show($('#tab-' + t), t === name); });
+    var nav = (name === 'bill' || name === 'split' || name === 'shop' || name === 'cmp') ? 'home' : name; // Tagihan, Split Bill, Belanja & Cek Harga dibuka dari submenu Beranda
     $$('.tabbtn').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === nav); });
     window.scrollTo(0, 0);
     if (name === 'shop') loadShop();
@@ -815,7 +817,8 @@
     var isTransfer = jenis === 'Transfer';
     show($('#tTujuanWrap'), isTransfer);
     show($('#rincWrap'), !isTransfer);
-    if (isTransfer && readRinc().length) clearRinc();
+    show($('#tLokasiWrap'), !isTransfer);
+    if (isTransfer) { if (readRinc().length) clearRinc(); setLokasi('', ''); }
     $('#tDompetLabel').textContent = isTransfer ? 'Dompet Asal' : 'Dompet';
     var n = $('#tDompet').options.length;
     if (isTransfer && n > 1 && $('#tTujuan').value === $('#tDompet').value) {
@@ -1008,6 +1011,7 @@
   function openTrxForm(t) {
     editTrxId = t ? t.id : null;
     $('#trxForm').reset();
+    setLokasi('', ''); // input hidden tidak ikut ter-reset oleh form.reset()
     $('#rincList').innerHTML = '';
     show($('#rincPanel'), false);
     $('#trxTitle').textContent = t ? 'Edit Transaksi' : 'Tambah Transaksi';
@@ -1023,6 +1027,7 @@
       $('#tNama').value = t.nama;
       $('#tNominal').value = nf.format(t.nominal);
       $('#tKet').value = t.keterangan || '';
+      setLokasi(t.lokasi || '', t.lokasiId || '');
       if (t.rincian) {
         t.rincian.items.forEach(function (it) { addRincRow(it); });
         if (t.rincian.pajak) {
@@ -1051,7 +1056,9 @@
       nama: $('#tNama').value,
       kategori: $('#tKategori').value,
       nominal: Number($('#tNominal').value.replace(/\D/g, '')),
-      keterangan: $('#tKet').value
+      keterangan: $('#tKet').value,
+      lokasi: $('#tLokasi').value.trim(),
+      lokasiId: $('#tLokasiId').value
     };
     var items = payload.jenis === 'Transfer' ? [] : readRinc();
     if (items.length) {
@@ -1110,6 +1117,7 @@
   function applyScan(d) {
     if (d.tanggal) $('#tTanggal').value = d.tanggal;
     if (d.toko && !$('#tNama').value.trim()) $('#tNama').value = d.toko;
+    if (d.toko && !$('#tLokasi').value.trim() && $('#tJenis').value !== 'Transfer') setLokasi(d.toko, ''); // nama toko di struk jadi lokasi awal (bisa diganti)
     $('#rincList').innerHTML = '';
     d.items.forEach(function (it) { addRincRow(it); });
     show($('#rincPanel'), d.items.length > 0);
@@ -1215,6 +1223,8 @@
   function onKasChanged() {
     state.shop = null;
     if (!$('#tab-shop').classList.contains('hidden')) loadShop();
+    cmpSeq++; $('#cmpOut').innerHTML = '';
+    if (!$('#tab-cmp').classList.contains('hidden') && $('#cmpInput').value.trim().length >= 2) runCmp($('#cmpInput').value.trim());
   }
 
   function onKasCreate(e) {
@@ -1423,6 +1433,115 @@
       return Promise.all([refresh(), loadShop()]);
     }).catch(function (err) { setErr('#buyErr', err.message); })
       .then(function () { $('#buyBtn').disabled = false; });
+  }
+
+  /* ---------- Lokasi transaksi (opsional) + saran Google Maps ---------- */
+  var locTimer = null, locSeq = 0, locCache = {}, locWarned = false;
+
+  function mapsUrl(lokasi, id) {
+    return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(lokasi) + (id ? '&query_place_id=' + encodeURIComponent(id) : '');
+  }
+  function shortLoc(l) { return String(l).split(',')[0].trim() || String(l); } // "Superindo Pakuwon, Jl. ..., Surabaya" -> "Superindo Pakuwon"
+
+  function hideLocSug() { var ul = $('#locSug'); ul.innerHTML = ''; show(ul, false); }
+
+  function updateLokasiLink() {
+    var v = $('#tLokasi').value.trim(), a = $('#tLokasiMap');
+    show(a, !!v);
+    if (v) a.href = mapsUrl(v, $('#tLokasiId').value);
+  }
+
+  function setLokasi(text, id) {
+    clearTimeout(locTimer); locSeq++;
+    $('#tLokasi').value = text || '';
+    $('#tLokasiId').value = id || '';
+    hideLocSug();
+    updateLokasiLink();
+  }
+
+  function renderLocSug(list) {
+    var ul = $('#locSug');
+    if (!list || !list.length) { hideLocSug(); return; }
+    ul.innerHTML = list.map(function (x) {
+      return '<li data-id="' + esc(x.id) + '" data-nama="' + esc(x.nama) + '">' + esc(x.nama) + '</li>';
+    }).join('') + '<li class="loc-g">Powered by Google</li>';
+    show(ul, true);
+  }
+
+  function fetchLocSug(q) {
+    var seq = ++locSeq;
+    var done = function (list) { if (seq === locSeq && $('#tLokasi').value.trim() === q) renderLocSug(list); };
+    if (locCache[q]) { done(locCache[q]); return; }
+    api('apiCariLokasi', state.token, q).then(function (r) { // tanpa overlay loading agar mengetik tidak terganggu
+      locCache[q] = r.saran; done(r.saran);
+    }).catch(function () {
+      hideLocSug();
+      if (!locWarned) { locWarned = true; toast('Saran lokasi Google tidak tersedia. Ketik nama lokasi saja.'); }
+    });
+  }
+
+  function onLokasiInput() {
+    $('#tLokasiId').value = ''; // teks diubah manual: tidak lagi terikat ke satu tempat Google
+    updateLokasiLink();
+    clearTimeout(locTimer);
+    var q = $('#tLokasi').value.trim();
+    if (!state.config || !state.config.lokasiAuto || q.length < 3) { locSeq++; hideLocSug(); return; }
+    locTimer = setTimeout(function () { fetchLocSug(q); }, 400);
+  }
+
+  function onLokasiPick(e) {
+    var li = e.target.closest('li[data-id]');
+    if (li) setLokasi(li.dataset.nama, li.dataset.id);
+  }
+
+  /* ---------- Cek Harga (bandingkan harga barang dari rincian transaksi) ---------- */
+  var cmpTimer = null, cmpSeq = 0;
+
+  function onCmpInput() {
+    clearTimeout(cmpTimer);
+    var q = $('#cmpInput').value.trim();
+    if (q.length < 2) { cmpSeq++; $('#cmpOut').innerHTML = ''; return; }
+    cmpTimer = setTimeout(function () { runCmp(q); }, 350);
+  }
+
+  function runCmp(q) {
+    var seq = ++cmpSeq, out = $('#cmpOut');
+    if (!out.innerHTML) out.innerHTML = '<p class="empty-list">Mencari…</p>';
+    api('apiCariHarga', state.token, state.kasId, q).then(function (r) {
+      if (seq === cmpSeq) renderCmp(r);
+    }).catch(function (err) {
+      if (seq === cmpSeq) out.innerHTML = '<p class="empty-list">' + esc(err.message) + '</p>';
+    });
+  }
+
+  function renderCmp(r) {
+    var out = $('#cmpOut');
+    if (!r.jumlah) {
+      out.innerHTML = '<p class="empty-list">Belum ada catatan harga untuk "' + esc(r.kata) + '".<br>Harga dibaca dari rincian belanja pada transaksi.</p>';
+      return;
+    }
+    var k = r.ringkas;
+    function where(x) { return (x.lokasi ? esc(shortLoc(x.lokasi)) + ' · ' : '') + longDate(x.tanggal); }
+    function tile(label, x, cls) { return '<div><small>' + label + '</small><b' + (cls ? ' class="' + cls + '"' : '') + '>' + rp(x.hargaNet) + '</b><small>' + where(x) + '</small></div>'; }
+    var h = '<div class="bill-sum">' + tile('Termurah', k.termurah, 'best') + tile('Terbaru', k.terbaru) +
+      '<div><small>Rata-rata</small><b>' + rp(k.rata) + '</b><small>' + r.jumlah + ' catatan</small></div>' + tile('Termahal', k.termahal) + '</div>';
+
+    var multi = r.perLokasi.length > 1;
+    h += '<h4 class="grp">Per lokasi</h4><ul class="bill-list">' + r.perLokasi.map(function (g, i) {
+      var nm = g.lokasi ? '<a href="' + esc(mapsUrl(g.lokasi, g.lokasiId)) + '" target="_blank" rel="noopener">' + esc(shortLoc(g.lokasi)) + ' ↗</a>' : 'Lokasi tidak dicatat';
+      var best = multi && i === 0;
+      return '<li class="bill"><div class="bill-top"><div><b>' + nm + '</b><small>' + g.jumlah + ' kali dibeli · termurah ' + rp(g.termurah.hargaNet) + ' (' + longDate(g.termurah.tanggal) + ')</small></div>' +
+        '<div class="bill-amt' + (best ? ' best' : '') + '">' + rp(g.terakhir.hargaNet) + '<small class="per">terakhir ' + longDate(g.terakhir.tanggal) + '</small>' + (best ? '<span class="badge">Paling murah</span>' : '') + '</div></div></li>';
+    }).join('') + '</ul>';
+
+    h += '<h4 class="grp">Riwayat (' + r.jumlah + ')</h4><ul class="bill-list">' + r.daftar.map(function (x) {
+      var isMin = r.jumlah > 1 && x.hargaNet === k.termurah.hargaNet;
+      return '<li class="bill"><div class="bill-top"><div><b>' + esc(x.nama) + '</b><small>' + longDate(x.tanggal) + (x.lokasi ? ' · ' + esc(shortLoc(x.lokasi)) : '') + ' · ' + fmtQty(x.qty) + ' × ' + rp(x.harga) + (x.diskon ? ' − diskon ' + rp(x.diskon) : '') + '</small></div>' +
+        '<div class="bill-amt' + (isMin ? ' best' : '') + '">' + rp(x.hargaNet) + (isMin ? '<br><span class="badge">Termurah</span>' : '') + '</div></div></li>';
+    }).join('') + '</ul>';
+    if (r.jumlah > r.daftar.length) h += '<p class="muted small">Menampilkan ' + r.daftar.length + ' catatan terbaru dari ' + r.jumlah + '.</p>';
+    h += '<p class="muted small">Harga satuan setelah diskon (tanpa pajak). Bandingkan barang dengan ukuran atau kemasan yang sama.</p>';
+    out.innerHTML = h;
   }
 
   /* ---------- Split Bill (dihitung di browser, tidak disimpan) ---------- */
@@ -2000,6 +2119,10 @@
     $('#spAddItem').addEventListener('click', spAddItem);
     $('#spShare').addEventListener('click', spShare);
     $('#spCopy').addEventListener('click', spCopy);
+    $('#tLokasi').addEventListener('input', onLokasiInput);
+    $('#locSug').addEventListener('click', onLokasiPick);
+    $('#cmpInput').addEventListener('input', onCmpInput);
+    $('#cmpBack').addEventListener('click', function () { setTab('home'); });
     $('#btnAddShop').addEventListener('click', function () { openShopForm(); });
     $('#shopBack').addEventListener('click', function () { setTab('home'); });
     $('#shopList').addEventListener('click', onShopClick);

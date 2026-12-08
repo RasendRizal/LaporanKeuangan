@@ -91,13 +91,13 @@
       </div>
     </section>
 
-    <!-- Submenu (5 slot): Tagihan, Split Bill, Belanja aktif; sisanya disiapkan untuk pengembangan berikutnya -->
+    <!-- Submenu (5 slot): Tagihan, Split Bill, Belanja, Cek Harga aktif; sisanya disiapkan untuk pengembangan berikutnya -->
     <section class="card c-menu">
       <div class="submenu">
         <button type="button" class="sub-item" data-go="bill"><span class="sub-ico"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span><span class="sub-name">Tagihan</span></button>
         <button type="button" class="sub-item" data-go="split"><span class="sub-ico"><svg class="ico" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M12 7v7M9.5 9.5h4a1.5 1.5 0 0 1 0 3h-3a1.5 1.5 0 0 0 0 3H14"/></svg></span><span class="sub-name">Split Bill</span></button>
         <button type="button" class="sub-item" data-go="shop"><span class="sub-ico"><svg class="ico" viewBox="0 0 24 24"><path d="M3 4h2l2.2 10.5a1.5 1.5 0 0 0 1.5 1.2h8.2a1.5 1.5 0 0 0 1.5-1.1L20 8H6.2"/><circle cx="9.5" cy="19.5" r="1.3"/><circle cx="17" cy="19.5" r="1.3"/></svg></span><span class="sub-name">Belanja</span></button>
-        <button type="button" class="sub-item soon" disabled aria-disabled="true"><span class="sub-ico"><svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><span class="sub-name">Segera</span></button>
+        <button type="button" class="sub-item" data-go="cmp"><span class="sub-ico"><svg class="ico" viewBox="0 0 24 24"><path d="M5 20V11M12 20V4M19 20v-6"/></svg></span><span class="sub-name">Cek Harga</span></button>
         <button type="button" class="sub-item soon" disabled aria-disabled="true"><span class="sub-ico"><svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><span class="sub-name">Segera</span></button>
       </div>
     </section>
@@ -187,6 +187,16 @@
       <section id="setNote" class="card c-wallets hidden">
         <h3>Pengaturan</h3>
         <p class="muted small">Hanya Admin yang dapat mengubah pengaturan buku kas ini.</p>
+      </section>
+    </main>
+
+    <!-- Tab Cek Harga (membandingkan harga barang dari rincian transaksi) -->
+    <main id="tab-cmp" class="bento tab-pane hidden">
+      <section class="card c-bills">
+        <div class="row between"><h3>Bandingkan Harga</h3><button id="cmpBack" class="link" type="button">‹ Beranda</button></div>
+        <p class="muted small sp-intro">Ketik nama barang untuk melihat harga yang pernah dicatat di transaksi, di waktu dan lokasi berbeda. Hanya transaksi yang memakai rincian belanja yang terbaca.</p>
+        <label class="trx-search"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="cmpInput" type="search" maxlength="60" placeholder="cth: beras, telur, minyak goreng" autocomplete="off"></label>
+        <div id="cmpOut"></div>
       </section>
     </main>
 
@@ -450,8 +460,8 @@
       <form id="trxForm">
         <div class="scan-row">
           <button id="scanBtn" class="btn btn-soft" type="button"><svg class="ico" viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg>Scan struk</button>
-          <input id="scanFile" type="file" accept="image/*" capture="environment" hidden>
-          <small class="muted">Hasil scan tampil sebagai draf, belum tersimpan.</small>
+          <input id="scanFile" type="file" accept="image/*" hidden>
+          <small class="muted">Foto struk atau pilih dari galeri. Hasil scan tampil sebagai draf, belum tersimpan.</small>
         </div>
         <div class="grid2">
           <label class="field">Tanggal<input id="tTanggal" type="date" required></label>
@@ -483,6 +493,12 @@
             <div id="rincSum" class="rinc-sum"></div>
             <button id="rincClear" class="link rinc-clear" type="button">Hapus rincian</button>
           </div>
+        </div>
+        <div id="tLokasiWrap" class="loc-wrap">
+          <label class="field">Lokasi (opsional)<input id="tLokasi" type="text" maxlength="200" placeholder="cth: Superindo Pakuwon" autocomplete="off"></label>
+          <input id="tLokasiId" type="hidden">
+          <ul id="locSug" class="loc-sug hidden"></ul>
+          <a id="tLokasiMap" class="loc-link hidden" href="#" target="_blank" rel="noopener">Lihat di Google Maps ↗</a>
         </div>
         <label class="field">Keterangan (opsional)<textarea id="tKet" rows="2" maxlength="500" placeholder="Catatan tambahan"></textarea></label>
         <p id="trxErr" class="error hidden"></p>

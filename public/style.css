@@ -462,3 +462,18 @@ input.set-edit { margin: 0; min-height: 38px; padding: 7px 10px; font-size: 14px
 .shop-nums .icon-btn { min-width: 34px; height: 40px; padding: 0; }
 #shopList .bill-top { cursor: pointer; }
 #shopList .trx-detail { margin: 8px 0 0; }
+
+/* ---------- Lokasi transaksi & Cek Harga ---------- */
+.loc-wrap { margin-bottom: 12px; }
+.loc-wrap .field { margin-bottom: 6px; }
+.loc-sug { list-style: none; margin: 0 0 6px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.loc-sug li { padding: 9px 10px; border-radius: 8px; font-size: 13px; cursor: pointer; overflow-wrap: anywhere; }
+.loc-sug li:active { background: var(--purple-s); }
+.loc-sug .loc-g { cursor: default; text-align: right; font-size: 10px; color: var(--muted); padding: 2px 10px 0; }
+.loc-link { display: inline-block; font-size: 12px; font-weight: 600; color: var(--teal-d); text-decoration: none; }
+.trx-main small.trx-loc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trx-main small.trx-loc a { color: var(--teal-d); text-decoration: none; }
+#cmpOut .bill-sum { margin-top: 14px; }
+#cmpOut .bill-sum b { display: block; }
+#cmpOut .bill-top a { color: var(--teal-d); text-decoration: none; }
+#cmpOut .best { color: #0E9A58; }
