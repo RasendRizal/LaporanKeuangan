@@ -477,3 +477,7 @@ input.set-edit { margin: 0; min-height: 38px; padding: 7px 10px; font-size: 14px
 #cmpOut .bill-sum b { display: block; }
 #cmpOut .bill-top a { color: var(--teal-d); text-decoration: none; }
 #cmpOut .best { color: #0E9A58; }
+
+/* ---------- Rincian pada tagihan ---------- */
+#billList .bill.has-rinc .bill-top { cursor: pointer; }
+#billList .trx-detail { margin: 8px 0 0; }

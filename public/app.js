@@ -467,16 +467,22 @@
         (t.jenis === 'Langganan' && !t.berhenti ? '<button class="icon-btn" type="button" data-act="stop" aria-label="Berhenti berlangganan">' + IC_STOP + '</button>' : '') +
         '<button class="icon-btn del" type="button" data-act="del" aria-label="Hapus">' + IC_DEL + '</button></span>';
     }
-    return '<li class="bill' + (inactive ? ' done' : '') + '" data-id="' + esc(t.id) + '">' +
-      '<div class="bill-top"><div><b>' + esc(t.nama) + '</b><small>' + esc(t.pemberi ? t.pemberi + ' · ' : '') + esc(t.kategori) + ' · ' + when + '</small></div>' +
+    var r = t.rincian;
+    return '<li class="bill' + (inactive ? ' done' : '') + (r ? ' has-rinc' : '') + '" data-id="' + esc(t.id) + '">' +
+      '<div class="bill-top"><div><b>' + esc(t.nama) + '</b><small>' + esc(t.pemberi ? t.pemberi + ' · ' : '') + esc(t.kategori) + ' · ' + when + (r ? ' · ' + r.items.length + ' barang ▾' : '') + '</small></div>' +
       '<div class="bill-amt">' + rp(t.nominal) + (tahunan ? '<small class="per">/tahun</small>' : '') + '<br>' + badge + '</div></div>' +
+      (r ? '<div class="trx-detail hidden">' + rincDetail(r) + '</div>' : '') +
       (t.tenor > 0 ? '<div class="bar"><i style="width:' + pct + '%"></i></div>' : '') +
       '<div class="bill-meta"><span>' + meta + '</span>' + acts + '</div></li>';
   }
 
   function onBillClick(e) {
     var btn = e.target.closest('[data-act]');
-    if (!btn) return;
+    if (!btn) { // ketuk bagian atas kartu: buka/tutup rincian belanja
+      var li = e.target.closest('.bill.has-rinc');
+      if (li && e.target.closest('.bill-top')) li.querySelector('.trx-detail').classList.toggle('hidden');
+      return;
+    }
     var id = btn.closest('.bill').dataset.id;
     var t = state.dash.tagihan.filter(function (x) { return x.id === id; })[0];
     if (!t) return;
@@ -504,6 +510,8 @@
     var edit = t && t.id;
     editBillId = edit ? t.id : null;
     $('#billForm').reset();
+    $('#bRincList').innerHTML = '';
+    show($('#bRincPanel'), false);
     nominalManual = !!edit; // saat edit, nominal tersimpan dipertahankan (tidak ditimpa hitungan)
     $('#billTitle').textContent = edit ? 'Edit Tagihan / Cicilan' : 'Tambah Tagihan / Cicilan';
     $('#billBtn').textContent = edit ? 'Simpan Perubahan' : 'Simpan';
@@ -518,11 +526,20 @@
       $('#bSiklus').value = t.siklus || 'Bulanan';
       onBillJenis();
       ensureOption($('#bKategori'), t.kategori); $('#bKategori').value = t.kategori || defaultKategori(t.jenis);
+      if (t.rincian) {
+        t.rincian.items.forEach(function (it) { addBRincRow(it); });
+        if (t.rincian.pajak) {
+          $('#bPajak').value = t.rincian.pajak.nominal ? nf.format(t.rincian.pajak.nominal) : '';
+          $('#bPajakMode').value = t.rincian.pajak.termasuk ? 'in' : 'add';
+        }
+        show($('#bRincPanel'), true);
+      }
     } else {
       $('#bJenis').value = 'Cicilan';
       $('#bMulai').value = ym(new Date());
       onBillJenis();
     }
+    calcBRinc();
     setErr('#billErr', '');
     openSheet('#sheetBill');
   }
@@ -544,12 +561,14 @@
     if ($('#bJenis').value !== 'Cicilan' || !total || tenor < 1) { show(hint, false); return; }
     var metode = $('#bMetode').value;
     var calc = Math.round(hitungAngsuran(total, bunga, tenor, metode));
-    if (!nominalManual) $('#bNominal').value = nf.format(calc);
-    var differs = digits('#bNominal') !== calc;
+    var locked = readBRinc().length > 0; // rincian belanja menentukan nominal
+    if (!nominalManual && !locked) $('#bNominal').value = nf.format(calc);
+    var differs = !locked && digits('#bNominal') !== calc;
     var rumus = bunga ? rp(total) + ' + bunga ' + bunga + '% (' + metode.toLowerCase() + ') selama ' + tenor + ' bln' : rp(total) + ' ÷ ' + tenor + ' bulan';
     var totalBayar = calc * tenor;
     hint.innerHTML = 'Hitungan sistem: ' + rumus + ' = <b>' + rp(calc) + '</b>/bln' +
       (bunga ? '<br>Total dibayar ' + rp(totalBayar) + ' (bunga ± ' + rp(Math.max(0, totalBayar - total)) + ')' : '') +
+      (locked ? '<br>Nominal mengikuti rincian belanja.' : '') +
       (differs ? '<br><a href="#" id="bReset">pakai hitungan sistem</a>' : '');
     show(hint, true);
   }
@@ -560,6 +579,61 @@
   function onBillReset(e) {
     if (!e.target.closest('#bReset')) return;
     e.preventDefault(); nominalManual = false; onCicilanCalc();
+  }
+
+  /* ---------- Rincian belanja pada tagihan (ikut tercatat ke transaksi saat dibayar) ---------- */
+  function readBRinc() {
+    return $$('#bRincList .rinc-row').map(rowVals).filter(function (it) { return it.nama || it.harga; });
+  }
+
+  /** Hitung ulang subtotal/ringkasan; nominal tagihan dikunci selama ada rincian. */
+  function calcBRinc() {
+    var sub = 0, n = 0;
+    $$('#bRincList .rinc-row').forEach(function (row) {
+      var v = rowVals(row), line = Math.round(v.harga * v.qty) - v.diskon;
+      row.querySelector('.r-sub').textContent = v.harga ? '= ' + rp(line) : '';
+      if (v.nama || v.harga) { sub += line; n++; }
+    });
+    var pajak = digits('#bPajak'), add = $('#bPajakMode').value === 'add';
+    var total = sub + (add ? pajak : 0);
+    var h = '<div><span>Subtotal (' + n + ' barang)</span><span>' + rp(sub) + '</span></div>';
+    if (pajak) h += '<div><span>PPN' + (add ? '' : ' (sudah termasuk)') + '</span><span>' + (add ? '+' : '') + rp(pajak) + '</span></div>';
+    h += '<div class="tot"><span>Total</span><span>' + rp(total) + '</span></div>';
+    $('#bRincSum').innerHTML = h;
+    $('#bRincBtn').textContent = n ? 'Rincian belanja · ' + n + ' barang' : '+ Rincian belanja (opsional)';
+    var nom = $('#bNominal');
+    nom.readOnly = n > 0;
+    if (n > 0) nom.value = total > 0 ? nf.format(total) : '';
+    onCicilanCalc();
+  }
+
+  function addBRincRow(it) {
+    $('#bRincList').insertAdjacentHTML('beforeend', rincRow(it));
+    return $('#bRincList').lastElementChild;
+  }
+  function clearBRinc() {
+    $('#bRincList').innerHTML = '';
+    $('#bPajak').value = ''; $('#bPajakMode').value = 'in';
+    show($('#bRincPanel'), false);
+    calcBRinc();
+  }
+  function onBRincToggle() {
+    var panel = $('#bRincPanel'), open = panel.classList.contains('hidden');
+    show(panel, open);
+    if (open && !$$('#bRincList .rinc-row').length) addBRincRow().querySelector('.r-nama').focus();
+  }
+  function onBRincAdd() { addBRincRow().querySelector('.r-nama').focus(); calcBRinc(); }
+  function onBRincInput(e) {
+    var c = e.target.classList;
+    if (c.contains('r-harga') || c.contains('r-diskon')) onNominalInput(e);
+    else if (c.contains('r-qty')) e.target.value = e.target.value.replace(/[^\d.,]/g, '');
+    calcBRinc();
+  }
+  function onBRincClick(e) {
+    var del = e.target.closest('[data-rdel]');
+    if (!del) return;
+    del.closest('.rinc-row').remove();
+    calcBRinc();
   }
 
   function defaultKategori(jenis) { return jenis === 'Langganan' ? 'Langganan' : 'Kewajiban'; }
@@ -590,6 +664,14 @@
       kategori: $('#bKategori').value, siklus: $('#bSiklus').value,
       pokok: digits('#bTotal'), bunga: dec('#bBunga') || 0, metode: $('#bMetode').value
     };
+    var items = readBRinc();
+    if (items.length) {
+      for (var i = 0; i < items.length; i++) {
+        if (!items[i].nama) { setErr('#billErr', 'Nama barang #' + (i + 1) + ' wajib diisi.'); return; }
+        if (!items[i].qty) { setErr('#billErr', 'Qty "' + items[i].nama + '" harus lebih dari 0.'); return; }
+      }
+      payload.rincian = { items: items, pajak: { nominal: digits('#bPajak'), termasuk: $('#bPajakMode').value === 'in' } };
+    }
     if (!payload.nominal) { setErr('#billErr', 'Nominal wajib diisi.'); return; }
     var req = editBillId ? call('apiUpdateTagihan', state.token, state.kasId, editBillId, payload) : call('apiSaveTagihan', state.token, state.kasId, payload);
     req.then(function () {
@@ -602,7 +684,8 @@
   function openPay(t) {
     payId = t.id;
     $('#payInfo').innerHTML = '<b>' + esc(t.nama) + '</b><br>' + rp(t.nominal) + ' · periode ' + t.periode + ' · kategori ' + esc(t.kategori) +
-      (t.tenor > 0 ? ' · cicilan ke-' + (t.terbayar + 1) + '/' + t.tenor : '');
+      (t.tenor > 0 ? ' · cicilan ke-' + (t.terbayar + 1) + '/' + t.tenor : '') +
+      (t.rincian ? '<br><small>Rincian ' + t.rincian.items.length + ' barang ikut tercatat ke transaksi.</small>' : '');
     $('#pTanggal').value = today();
     ensureOption($('#pDompet'), t.dompet); $('#pDompet').value = t.dompet;
     setErr('#payErr', '');
@@ -2083,6 +2166,13 @@
     $('#bTenor').addEventListener('input', onCicilanCalc);
     $('#bBunga').addEventListener('input', onCicilanCalc);
     $('#bMetode').addEventListener('change', onCicilanCalc);
+    $('#bRincBtn').addEventListener('click', onBRincToggle);
+    $('#bRincAdd').addEventListener('click', onBRincAdd);
+    $('#bRincClear').addEventListener('click', clearBRinc);
+    $('#bRincList').addEventListener('input', onBRincInput);
+    $('#bRincList').addEventListener('click', onBRincClick);
+    $('#bPajak').addEventListener('input', function (e) { onNominalInput(e); calcBRinc(); });
+    $('#bPajakMode').addEventListener('change', calcBRinc);
     $('#billForm').addEventListener('click', onBillReset);
     $('#billForm').addEventListener('submit', onBillSubmit);
     $('#billList').addEventListener('click', onBillClick);

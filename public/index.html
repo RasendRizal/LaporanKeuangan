@@ -305,6 +305,24 @@
           <div class="money"><span>Rp</span><input id="bNominal" type="text" inputmode="numeric" placeholder="0" autocomplete="off" required></div>
           <small id="bHint" class="hint hidden"></small>
         </label>
+        <div id="bRincWrap" class="rinc">
+          <button id="bRincBtn" class="link" type="button">+ Rincian belanja (opsional)</button>
+          <div id="bRincPanel" class="rinc-panel hidden">
+            <p class="muted small">Isi nama barang, harga satuan, qty, dan diskon (Rp). Nominal di atas dihitung otomatis, dan rincian ikut tercatat ke transaksi setiap kali tagihan dibayar.</p>
+            <div id="bRincList"></div>
+            <button id="bRincAdd" class="link" type="button">+ Tambah barang</button>
+            <div class="grid2 rinc-tax">
+              <label class="field">Pajak (PPN)
+                <div class="money"><span>Rp</span><input id="bPajak" type="text" inputmode="numeric" placeholder="0" autocomplete="off"></div>
+              </label>
+              <label class="field">Pajak dihitung
+                <select id="bPajakMode"><option value="in">Sudah termasuk harga</option><option value="add">Ditambahkan ke total</option></select>
+              </label>
+            </div>
+            <div id="bRincSum" class="rinc-sum"></div>
+            <button id="bRincClear" class="link rinc-clear" type="button">Hapus rincian</button>
+          </div>
+        </div>
         <div class="grid2">
           <label class="field">Tgl jatuh tempo<input id="bHari" type="number" min="1" max="31" inputmode="numeric" placeholder="1-31" required></label>
           <label class="field">Jatuh tempo berikutnya (bulan)<input id="bMulai" type="month" required></label>
